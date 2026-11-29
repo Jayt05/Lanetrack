@@ -105,6 +105,15 @@ label.tog input{width:22px;height:22px}
 #guide:not([hidden])~#loading{top:calc(env(safe-area-inset-top,0px) + 170px)}
 .lane-label span{display:inline-block;transform:translate(-50%,-50%);color:#fff;font:700 13px var(--display);letter-spacing:.04em;padding:1px 6px;border-radius:4px;border:2px solid #fff;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 input[type=file]{display:none}
+#speedo{position:fixed;z-index:1000;left:max(14px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 92px);width:88px;height:88px;pointer-events:none}
+.sp-dial{position:absolute;inset:0;border-radius:50%;background:var(--panel);border:4px solid var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.35);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.sp-dial b{font:700 36px/1 var(--display);font-variant-numeric:tabular-nums;color:var(--ink)}
+.sp-dial span{font-size:12px;color:var(--muted);margin-top:2px}
+.sp-limit{position:absolute;right:-22px;top:-14px;width:46px;height:46px;border-radius:50%;background:#fff;border:6px solid #d32f2f;
+  color:#111;font:700 19px/34px var(--display);text-align:center;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+#speedo.over .sp-dial{border-color:#d32f2f;background:#d32f2f}
+#speedo.over .sp-dial b,#speedo.over .sp-dial span{color:#fff}
 .me-icon{background:none;border:0}
 .me{width:44px;height:44px;transition:transform .25s linear}
 .me svg{width:44px;height:44px;overflow:visible}
@@ -158,6 +167,7 @@ input[type=file]{display:none}
 </div>
 
 <button id="btnRecentre" hidden>Re-centre</button>
+<div id="speedo" hidden aria-live="off"><div class="sp-dial"><b id="spNow">0</b><span>mph</span></div><div id="spLimit" class="sp-limit" hidden>30</div></div>
 
 <div id="menu" class="sheet" hidden>
   <h2>LaneTrack</h2>
@@ -172,6 +182,7 @@ input[type=file]{display:none}
   <label class="tog"><input type="checkbox" id="optLanes" checked> Show byways &amp; UCRs</label>
   <label class="tog"><input type="checkbox" id="optNoMotor" checked> Show lanes closed to motors</label>
   <label class="tog"><input type="checkbox" id="optLabels"> Show lane names</label>
+  <label class="tog"><input type="checkbox" id="optSpeedo" checked> Show speedo &amp; speed limit</label>
   <div class="key">
     <i style="background:var(--boat)"></i><span>BOAT – byway open to all traffic</span>
     <i style="background:var(--ucr)"></i><span>UCR / unclassified road</span>
@@ -452,6 +463,7 @@ $('loading').onclick=()=>{if($('loading').classList.contains('err'))loadLanes(tr
 let mvT;map.on('moveend',()=>{clearTimeout(mvT);mvT=setTimeout(loadLanes,600)});
 map.on('zoomend',()=>{laneLayer.clearLayers();drawn.clear();drawWays()});
 $('optLabels').addEventListener('change',()=>drawWays());
+$('optSpeedo').addEventListener('change',()=>updateSpeedo());
 $('optLanes').onchange=$('optNoMotor').onchange=()=>{laneLayer.clearLayers();drawn.clear();loadLanes(true)};
 
 /* ---------- position ---------- */
@@ -495,12 +507,110 @@ function onPos(p){
   // moving: trust the GPS direction of travel (the compass is unreliable next to an engine)
   if(speed!=null&&speed>1.5&&p.coords.heading!=null&&!isNaN(p.coords.heading)){gpsHeadingAt=Date.now();setHeading(p.coords.heading,0.6)}
   me.setLatLng(pos);meAcc.setLatLng(pos).setRadius(acc);
+  checkMapSize();
   if(!map.hasLayer(me)){meAcc.addTo(map);me.addTo(map);map.setView(pos,15)}
-  else if(follow)map.panTo(pos,{animate:true});
+  else if(follow)keepCentred();
   if(rec)addPoint(p);
   if(guide)updateGuide();
   $('sSpeed').textContent=speed!=null&&speed>=0?(speed*2.23694).toFixed(0):'–';
+  updateSpeedo();
 }
+/* ---------- speedo + speed limit (from OpenStreetMap's maxspeed tags) ---------- */
+const limits={ways:[],box:null,fetching:false,lastTry:0,current:null};
+// UK speed limit tags -> mph (null = unknown / not shown)
+function parseLimit(t){
+  let v=(t.maxspeed||'').trim(),ty=(t['maxspeed:type']||t['source:maxspeed']||'').trim();
+  const nsl={'gb:nsl_single':60,'gb:nsl_dual':70,'gb:motorway':70,'gb:nsl_restricted':30,'national':60,'uk:nsl_single':60,'uk:nsl_dual':70};
+  if(!v&&ty)v=ty;
+  if(!v||/^(none|signals|variable|walk)$/i.test(v))return null;
+  const k=v.toLowerCase();if(nsl[k])return nsl[k];
+  let m=k.match(/^gb:zone(\d+)/);if(m)return +m[1];
+  m=k.match(/^(\d+(?:\.\d+)?)\s*(mph|km\/h|kmh)?/);if(!m)return null;
+  const n=+m[1];
+  // UK roads are signed in mph; a bare 20/30/40/50/60/70 is a missing 'mph', anything else is km/h
+  if(m[2]==='mph'||(!m[2]&&[20,30,40,50,60,70].includes(n)))return Math.round(n);
+  return Math.round(n/1.609/5)*5;
+}
+async function fetchLimits(){
+  if(limits.fetching||!pos||Date.now()-limits.lastTry<30000)return;
+  limits.fetching=true;limits.lastTry=Date.now();
+  const dLa=0.012,dLo=0.019,b=[pos[0]-dLa,pos[1]-dLo,pos[0]+dLa,pos[1]+dLo];   // about 2.6 x 2.6 km around you
+  const bb=b.map(x=>x.toFixed(4)).join(',');
+  const q=`[out:json][timeout:25];(way["highway"]["maxspeed"](${bb});way["highway"]["maxspeed:type"](${bb}););out tags geom;`;
+  try{
+    const j=await overpass(q),ws=[];
+    for(const el of j.elements){if(!el.geometry)continue;const mph=parseLimit(el.tags||{});if(!mph)continue;
+      ws.push({mph,pts:el.geometry.map(p=>[p.lat,p.lon])})}
+    limits.ways=ws;limits.box=b;
+  }catch(e){}
+  limits.fetching=false;
+}
+// the limit of the road you're on: nearest tagged road within 20 m, preferring one that runs the way you're heading
+function limitHere(){
+  if(!limits.box)return null;
+  const k=Math.cos(rad(pos[0]))*R*Math.PI/180,m=R*Math.PI/180;let best=null;
+  for(const w of limits.ways){const P=w.pts;
+    for(let i=0;i<P.length-1;i++){
+      const ax=(P[i][1]-pos[1])*k,ay=(P[i][0]-pos[0])*m,bx=(P[i+1][1]-pos[1])*k,by=(P[i+1][0]-pos[0])*m,dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+      let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));
+      let d=Math.hypot(ax+t*dx,ay+t*dy);if(d>20)continue;
+      if(heading!=null&&speed>2){const sb=(Math.atan2(dx,dy)*180/Math.PI+360)%360,a=Math.abs(angDiff(sb,heading));d+=Math.min(a,180-a)/90*8}
+      if(!best||d<best.d)best={d,mph:w.mph};
+    }}
+  return best&&best.mph;
+}
+function updateSpeedo(){
+  const el=$('speedo');if(!el)return;
+  el.hidden=!$('optSpeedo').checked||!pos||!!plan;
+  if(el.hidden)return;
+  const mph=speed!=null&&speed>=0?Math.round(speed*2.23694):0;
+  $('spNow').textContent=mph;
+  // load the area's limits when you near the edge of what we have
+  const bx=limits.box,edge=0.004;
+  if(!bx||pos[0]<bx[0]+edge||pos[0]>bx[2]-edge||pos[1]<bx[1]+edge*1.6||pos[1]>bx[3]-edge*1.6)fetchLimits();
+  const lim=limitHere();
+  // hold the last limit briefly through gaps (junctions, untagged bits) rather than flickering
+  if(lim){limits.current=lim;limits.at=Date.now()}else if(limits.current&&Date.now()-limits.at>8000)limits.current=null;
+  const L=limits.current;$('spLimit').hidden=!L;if(L)$('spLimit').textContent=L;
+  el.classList.toggle('over',!!L&&mph>L+2);
+}
+
+/* ---------- keep the map's idea of the screen right ----------
+   If the phone is locked or the app is in the background when the screen size changes, the map never hears
+   about it and keeps "centring" you on a screen that isn't there any more (you end up off-screen and only a
+   restart fixed it). So we re-measure on every fix, every few seconds and whenever the app comes back. */
+function checkMapSize(){
+  const el=map.getContainer(),w=el.clientWidth,h=el.clientHeight;
+  if(!w||!h)return false;                      // hidden / asleep: try again later
+  const sz=map.getSize();
+  if(Math.abs(sz.x-w)>1||Math.abs(sz.y-h)>1){
+    map.invalidateSize({pan:false,animate:false});
+    if(follow&&pos)recentreHard();
+    return true;
+  }
+  return false;
+}
+function recentreHard(){
+  if(!pos)return;
+  map.setView(pos,map.getZoom(),{animate:false});
+  scheduleRotate();
+}
+// small moves glide; if we've somehow drifted a long way, jump straight back instead
+function keepCentred(){
+  const c=map.latLngToContainerPoint(pos),s=map.getSize();
+  if(Math.hypot(c.x-s.x/2,c.y-s.y/2)>s.y/4)recentreHard();
+  else map.panTo(pos,{animate:true});
+}
+function onWake(){
+  setTimeout(()=>{checkMapSize();map.invalidateSize({pan:false,animate:false});if(follow&&pos)recentreHard()},300);
+}
+setInterval(checkMapSize,3000);
+window.addEventListener('resize',()=>setTimeout(checkMapSize,250));
+window.addEventListener('orientationchange',()=>setTimeout(checkMapSize,400));
+window.addEventListener('pageshow',onWake);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')onWake()});
+if(window.visualViewport)visualViewport.addEventListener('resize',()=>setTimeout(checkMapSize,250));
+
 /* ---------- direction: heading-up map ---------- */
 let headingUp=store.get('lt_headup',false),heading=null,gpsHeadingAt=0,compassOn=false,rotPending=false;
 const ICON_CROSS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>';
@@ -555,7 +665,7 @@ map.getContainer().addEventListener('wheel',noteTouch,{passive:true});
 map.on('dragstart',()=>{noteTouch();follow=false;setCentreBtn()});
 map.on('zoomstart',()=>{if(Date.now()-lastTouch<1500&&follow)noteTouch()});
 function resumeFollow(){
-  follow=true;setCentreBtn();
+  follow=true;setCentreBtn();checkMapSize();
   if(pos)map.setView(pos,map.getZoom(),{animate:false});
   scheduleRotate();
 }
@@ -570,6 +680,7 @@ $('btnCentre').onclick=()=>{
   startWatch();
   if(follow)setHeadingUp(!headingUp);
   else{follow=true;setCentreBtn();if(headingUp)startCompass()}
+  map.invalidateSize({pan:false,animate:false});
   if(pos)map.setView(pos,Math.max(map.getZoom(),15),{animate:false});
   scheduleRotate();
 };
@@ -859,7 +970,7 @@ function startPlan(){
   if(guide)endGuide();
   plan={items:[],full:[]};$('menu').hidden=true;$('controls').hidden=true;$('plan').hidden=false;map.closePopup();renderPlan();
 }
-function endPlan(){plan=null;planLayer.clearLayers();$('plan').hidden=true;$('controls').hidden=false}
+function endPlan(){setTimeout(updateSpeedo,0);plan=null;planLayer.clearLayers();$('plan').hidden=true;$('controls').hidden=false}
 /* Navigate to a lane you tap: road route to its nearest end, then guidance along the lane.
    Works while recording – the recording carries on. */
 window.navToLane=id=>{
@@ -895,10 +1006,11 @@ function beep(){if(!ac)return;try{[0,0.25].forEach(t=>{const o=ac.createOscillat
 /* ---------- menu & settings ---------- */
 $('btnMenu').onclick=()=>{initAudio();renderTrips();$('menu').hidden=false};
 $('btnClose').onclick=()=>$('menu').hidden=true;
-['optLanes','optNoMotor','optBeep','optLabels'].forEach(id=>{const v=store.get('lt_'+id,null);if(v!==null)$(id).checked=v;$(id).addEventListener('change',()=>store.set('lt_'+id,$(id).checked))});
+['optLanes','optNoMotor','optBeep','optLabels','optSpeedo'].forEach(id=>{const v=store.get('lt_'+id,null);if(v!==null)$(id).checked=v;$(id).addEventListener('change',()=>store.set('lt_'+id,$(id).checked))});
 {const v=store.get('lt_thresh',null);if(v)$('optThresh').value=v;$('optThresh').onchange=()=>store.set('lt_thresh',$('optThresh').value)}
 
 /* ---------- Android back button: close whatever is open, otherwise send the app to the background ---------- */
+if(NATIVE&&APP)try{APP.addListener('resume',onWake);APP.addListener('appStateChange',st=>{if(st&&st.isActive)onWake()})}catch(e){console.error(e)}
 if(NATIVE&&APP)try{APP.addListener('backButton',()=>{
   if(!$('rename').hidden){$('rnCancel').click();return}
   if(!$('confirm').hidden){$('cNo').click();return}
