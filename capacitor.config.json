@@ -6,5 +6,8 @@
     "allowMixedContent": false,
     "backgroundColor": "#1d241c",
     "adjustMarginsForEdgeToEdge": "force"
+  },
+  "ios": {
+    "scheme": "LaneTrack"
   }
 }
