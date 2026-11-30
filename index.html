@@ -105,6 +105,7 @@ label.tog input{width:22px;height:22px}
 #guide:not([hidden])~#loading{top:calc(env(safe-area-inset-top,0px) + 170px)}
 .lane-label span{display:inline-block;transform:translate(-50%,-50%);color:#fff;font:700 13px var(--display);letter-spacing:.04em;padding:1px 6px;border-radius:4px;border:2px solid #fff;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 input[type=file]{display:none}
+.ver{font:500 14px var(--body);color:var(--muted);letter-spacing:0}
 .pv-pin span{display:inline-block;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;border:3px solid #fff;color:#fff;
   font:700 16px/24px var(--display);text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 .pv-pin.start span{background:var(--boat)}
@@ -183,7 +184,7 @@ input[type=file]{display:none}
 <div id="speedo" hidden aria-live="off"><div class="sp-dial"><b id="spNow">0</b><span>mph</span></div><div id="spLimit" class="sp-limit" hidden>30</div></div>
 
 <div id="menu" class="sheet" hidden>
-  <h2>LaneTrack</h2>
+  <h2>LaneTrack <small id="appVer" class="ver"></small></h2>
   <div class="row"><button id="btnPlan" class="primary">Plan a route</button></div>
   <p class="note web-only">Android? <a href="https://github.com/Jayt05/Lanetrack/releases/latest/download/LaneTrack.apk" target="_blank" rel="noopener">Download the LaneTrack app</a> – it keeps recording with the screen off.</p>
   <h3>Map</h3>
@@ -242,6 +243,7 @@ const store={
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 };
 const $=id=>document.getElementById(id);
+const APP_VERSION='1.1';
 window.addEventListener('error',e=>{try{toast('Error: '+e.message,6000)}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{toast('Error: '+((e.reason&&e.reason.message)||e.reason),6000)}catch(_){}});
 /* ---------- Android app (Capacitor) ---------- */
@@ -1105,6 +1107,7 @@ if(NATIVE&&APP)try{APP.addListener('backButton',()=>{
 /* ---------- resume an unfinished recording (e.g. Safari reloaded the page) ---------- */
 const act=store.get('lt_active',null);
 if(act&&act.pts){rec=act;trackLine.setLatLngs(rec.pts);updateStats();startWatch();toast('Resumed your recording')}
+$('appVer').textContent='v'+APP_VERSION;
 if(NATIVE)document.querySelectorAll('.web-only').forEach(e=>e.hidden=true);
 setMode();startWatch();loadLanes();
 </script>

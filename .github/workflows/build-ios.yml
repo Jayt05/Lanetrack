@@ -45,7 +45,7 @@ jobs:
         run: |
           xcodebuild -project ios/App/App.xcodeproj -scheme LaneTrack -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} MARKETING_VERSION=1.0.${{ github.run_number }} \
+            MARKETING_VERSION="$(cat VERSION | tr -d '[:space:]')" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build | tail -40
           test -d build/Build/Products/Release-iphoneos/LaneTrack.app
@@ -80,7 +80,7 @@ jobs:
           xcodebuild -project ios/App/App.xcodeproj -scheme LaneTrack -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/LaneTrack.xcarchive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} MARKETING_VERSION=1.0.${{ github.run_number }} \
+            MARKETING_VERSION="$(cat VERSION | tr -d '[:space:]')" \
             "${AUTH[@]}" archive | tail -40
           cat > ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
