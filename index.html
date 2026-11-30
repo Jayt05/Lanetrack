@@ -105,6 +105,11 @@ label.tog input{width:22px;height:22px}
 #guide:not([hidden])~#loading{top:calc(env(safe-area-inset-top,0px) + 170px)}
 .lane-label span{display:inline-block;transform:translate(-50%,-50%);color:#fff;font:700 13px var(--display);letter-spacing:.04em;padding:1px 6px;border-radius:4px;border:2px solid #fff;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 input[type=file]{display:none}
+.pv-pin span{display:inline-block;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;border:3px solid #fff;color:#fff;
+  font:700 16px/24px var(--display);text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.pv-pin.start span{background:var(--boat)}
+.pv-pin.finish span{background:var(--ink);color:var(--panel)}
+.pv-arrow span{display:inline-block;color:#fff;font-size:15px;line-height:1;text-shadow:0 0 2px rgba(0,0,0,.7)}
 #speedo{position:fixed;z-index:1000;left:max(14px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 92px);width:88px;height:88px;pointer-events:none}
 .sp-dial{position:absolute;inset:0;border-radius:50%;background:var(--panel);border:4px solid var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.35);
   display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
@@ -125,9 +130,12 @@ input[type=file]{display:none}
   width:48px;height:48px;min-height:48px;border-radius:50%;padding:4px}
 #btnNorth svg{width:40px;height:40px;transition:transform .25s linear}
 #guide:not([hidden])~#btnNorth{top:calc(env(safe-area-inset-top,0px) + 170px)}
-#plan{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -2px 12px rgba(0,0,0,.2);
+#preview,#plan{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -2px 12px rgba(0,0,0,.2);
   padding:12px max(12px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 10px) max(12px,env(safe-area-inset-left,0px));display:grid;gap:10px}
-#plan b{font:700 24px/1.1 var(--display);display:block}
+#plan b,#preview b{font:700 24px/1.1 var(--display);display:block;overflow-wrap:anywhere}
+#preview span{color:var(--muted);font-size:13px}
+#preview .row button{min-height:52px}
+#preview .row button:last-child{flex:1.4}
 #plan span{color:var(--muted);font-size:13px}
 #plan .row button{min-height:52px}
 .plan-num span{display:inline-block;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--panel);
@@ -159,6 +167,11 @@ input[type=file]{display:none}
   <button id="btnRet" disabled>Return</button>
   <button id="btnCentre" aria-label="Centre on me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
   <button id="btnMenu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+</div>
+
+<div id="preview" hidden>
+  <div><b id="pvName"></b><span id="pvSub"></span></div>
+  <div class="row"><button id="pvClose">Close</button><button id="pvBack">Reverse</button><button id="pvFollow" class="primary">Follow</button></div>
 </div>
 
 <div id="plan" hidden>
@@ -245,7 +258,8 @@ function askName(title,current){return new Promise(r=>{
   f.onsubmit=e=>{e.preventDefault();const v=inp.value.trim();done(v||null)};
   $('rnCancel').onclick=()=>done(null);
 })}
-function ask(title,text,yes){return new Promise(r=>{$('cTitle').textContent=title;$('cText').textContent=text;$('cYes').textContent=yes||'OK';
+function ask(title,text,yes,no,primary){return new Promise(r=>{$('cTitle').textContent=title;$('cText').textContent=text;$('cYes').textContent=yes||'OK';
+  $('cNo').textContent=no||'Cancel';$('cYes').className=primary?'primary':'danger';
   $('confirm').hidden=false;$('cYes').onclick=()=>{$('confirm').hidden=true;r(true)};$('cNo').onclick=()=>{$('confirm').hidden=true;r(false)}})}
 
 /* ---------- geo maths ---------- */
@@ -561,7 +575,7 @@ function limitHere(){
 }
 function updateSpeedo(){
   const el=$('speedo');if(!el)return;
-  el.hidden=!$('optSpeedo').checked||!pos||!!plan;
+  el.hidden=!$('optSpeedo').checked||!pos||!!plan||!!preview;
   if(el.hidden)return;
   const mph=speed!=null&&speed>=0?Math.round(speed*2.23694):0;
   $('spNow').textContent=mph;
@@ -672,6 +686,7 @@ function resumeFollow(){
 function autoResume(){
   if(follow||!pos)return;
   const moving=speed!=null&&speed>2;
+  if(preview||plan)return;
   if((rec||guide||moving)&&Date.now()-lastTouch>RESUME_MS)resumeFollow();
 }
 setInterval(autoResume,2000);
@@ -750,12 +765,13 @@ function renderTrips(){
     const d=document.createElement('div');d.className='trip';
     d.innerHTML='<button class="trip-name" aria-label="Rename"><b></b><small>'+fmtDist(pathLen(t.pts))+' · tap to rename ✎</small></button>';
     d.querySelector('b').textContent=t.name;d.querySelector('.trip-name').onclick=()=>tripAction(t,'rename');
-    [['Back','return'],['Follow','follow'],['GPX','gpx'],['✕','del']].forEach(([l,a])=>{
+    [['View','view'],['Follow','follow'],['Back','return'],['GPX','gpx'],['✕','del']].forEach(([l,a])=>{
       const b=document.createElement('button');b.textContent=l;b.onclick=()=>tripAction(t,a);d.appendChild(b)});
     box.appendChild(d)});
 }
 async function tripAction(t,a){
-  if(a==='return'||a==='follow'){if(rec){toast('Stop recording first');return}$('menu').hidden=true;startGuide(t,a==='return')}
+  if(a==='return'||a==='follow'){$('menu').hidden=true;endPreview(true);if(guide)endGuide();startGuide(t,a==='return')}
+  if(a==='view'){$('menu').hidden=true;startPreview(t)}
   if(a==='gpx')exportGpx(t);
   if(a==='rename'){
     const name=await askName('Rename trip',t.name);
@@ -798,9 +814,29 @@ const doneLine=L.polyline([],{color:'#888',weight:8,opacity:.5}).addTo(map);
 const approachLine=L.polyline([],{color:cssVar('var(--ucr)'),weight:6,opacity:.9,dashArray:'1 10',lineCap:'round',interactive:false}).addTo(map);
 const toRoute=L.polyline([],{color:cssVar('var(--nomotor)'),weight:4,dashArray:'4 8'}).addTo(map);
 const endMark=L.circleMarker([0,0],{radius:10,color:'#fff',weight:3,fillColor:cssVar('var(--boat)'),fillOpacity:1});
-function startGuide(trip,reverse){
+/* Before you've joined, find where you are on the route: the earliest point within the warning distance,
+   else the nearest point. Once you're riding it, only look a little behind and ahead of your progress,
+   so a route that crosses itself can't jump you forward. */
+function nearestIn(p,pts,cum,lo,hi){
+  let i0=0,i1=pts.length-1;
+  while(i0<pts.length-2&&cum[i0+1]<lo)i0++;
+  while(i1>i0+1&&cum[i1-1]>hi)i1--;
+  const n=nearest(p,pts.slice(i0,i1+1),cum.slice(i0,i1+1));n.i+=i0;return n;
+}
+function firstWithin(p,pts,cum,d){
+  const step=200;   // check the route in chunks from the start; first chunk you're close to wins
+  for(let lo=0;lo<cum[cum.length-1];lo+=step){const n=nearestIn(p,pts,cum,lo,lo+step+1);if(n.d<d)return n}
+  return null;
+}
+async function startGuide(trip,reverse){
   const pts=trip.pts.map(p=>[p[0],p[1]]);if(reverse)pts.reverse();
-  guide={trip,reverse,pts,cum:cumulative(pts),wasOff:false,best:0,approach:null,apFetching:false,apLast:0};
+  const cum=cumulative(pts);let joinFrom=0;
+  // far from the start but near the middle? offer to join part-way instead of riding to the beginning
+  if(pos){const d0=hav(pos,pts[0]),n=nearest(pos,pts,cum);
+    if(d0>300&&n.along>200&&n.along<cum[cum.length-1]-200&&n.d<d0*0.6&&d0-n.d>300){
+      if(await ask('Where do you want to join?','The start is '+fmtDist(d0)+' away. The nearest point on the route is '+fmtDist(n.d)+' away, '+fmtDist(n.along)+' in. Either way, if you ride onto the route anywhere it will pick you up from there.','Join nearest','Go to start',true))joinFrom=n.along;
+    }}
+  guide={trip,reverse,pts,cum,wasOff:false,best:0,started:false,joinFrom,jump:0,approach:null,apFetching:false,apLast:0};
   if(!rec)trackLine.setLatLngs([]);routeLine.setLatLngs(pts);doneLine.setLatLngs([]);
   endMark.setLatLng(pts[pts.length-1]).addTo(map).bindTooltip(reverse?'Start point':'End',{permanent:false});
   map.fitBounds(routeLine.getBounds(),{padding:[40,40]});follow=true;
@@ -824,14 +860,26 @@ async function fetchApproach(target){
   if(pos)updateGuide();
 }
 function updateGuide(){
-  const g=guide,n=nearest(pos,g.pts,g.cum),total=g.cum[g.cum.length-1],thresh=+$('optThresh').value;
+  const g=guide,total=g.cum[g.cum.length-1],thresh=+$('optThresh').value;
+  let n;
+  if(!g.started){
+    // not on it yet: join wherever you meet it
+    n=firstWithin(pos,g.pts,g.cum,thresh)||nearest(pos,g.pts,g.cum);
+  }else{
+    n=nearestIn(pos,g.pts,g.cum,g.best-300,g.best+2000);
+    if(n.d>thresh){
+      // skipped a section and picked it up further on? accept it after a few fixes in a row
+      const far=nearest(pos,g.pts,g.cum);
+      if(far.d<thresh&&far.along>g.best){if(++g.jump>=3)n=far}else g.jump=0;
+    }else g.jump=0;
+  }
   // only allow forward progress (stops a loop that crosses itself jumping you backwards)
-  if(n.d<thresh)g.best=Math.max(g.best,n.along);
+  if(n.d<thresh){g.best=Math.max(g.best,n.along);g.started=true}
   const off=n.d>thresh;
-  // where to join: the start if you haven't begun, otherwise just ahead of how far you'd got
-  const joinAt=g.best<50?0:g.best,join=pointAt(g.pts,g.cum,joinAt);
+  // where to join: your chosen point (the start unless you picked "join nearest") until you're on it, then just ahead of your progress
+  const joinAt=g.started?g.best:g.joinFrom,join=pointAt(g.pts,g.cum,joinAt),toStart=!g.started&&joinAt===0;
   let remaining=total-(off?joinAt:g.best);
-  doneLine.setLatLngs(g.best>0?g.pts.slice(0,n.i+1).concat([n.pt]):[]);
+  if(g.started){const k=Math.max(0,g.cum.findIndex(c=>c>=g.best));doneLine.setLatLngs(g.pts.slice(0,k).concat([pointAt(g.pts,g.cum,g.best)]))}else doneLine.setLatLngs([]);
   let target,title,sub,ap=null;
   if(off){
     // keep the road route if you're still on it and it leads to the same join point
@@ -843,12 +891,12 @@ function updateGuide(){
     const A=g.approach,left=A.cum[A.cum.length-1]-ap.along;
     remaining+=left;toRoute.setLatLngs([]);
     target=pointAt(A.pts,A.cum,ap.along+40);
-    title=fmtDist(left)+(joinAt===0?' to the start':' to rejoin');
-    sub='Follow the blue road route · '+fmtDist(remaining)+' in total';
+    title=fmtDist(left)+(toStart?' to the start':g.started?' to rejoin':' to join the route');
+    sub='Follow the blue road route'+(g.started?'':' · or join the route anywhere');
   }else if(off){
     target=join;toRoute.setLatLngs([pos,join]);
-    title=fmtDist(hav(pos,join))+(joinAt===0?' to the start':' off route');
-    sub=g.apFetching?'Finding a road route…':'Head '+compass(bearing(pos,target))+(joinAt===0?' to the start of the route':' to rejoin your track');
+    title=fmtDist(hav(pos,join))+(toStart?' to the start':g.started?' off route':' to join the route');
+    sub=g.apFetching?'Finding a road route…':'Head '+compass(bearing(pos,target))+(g.started?' to rejoin your track':' · or join the route anywhere');
   }else{
     toRoute.setLatLngs([]);target=pointAt(g.pts,g.cum,g.best+40);
     title=fmtDist(remaining)+' to go';sub=g.reverse?'On your track – heading back':'On route';
@@ -859,11 +907,44 @@ function updateGuide(){
   g.arrowBearing=b;$('arrow').style.transform='rotate('+(b+mapBearing())+'deg)';
   $('guideText').innerHTML='<b></b><span></span>';$('guideText').querySelector('b').textContent=title;$('guideText').querySelector('span').textContent=sub;
   // red "off route" only when you've left the route part-way; heading to it on a road route is normal
-  const lost=off&&!ap&&g.best>0;
+  const lost=off&&!ap&&g.started;
   $('guide').classList.toggle('off',lost);
   if(lost&&!g.wasOff&&$('optBeep').checked)beep();
   g.wasOff=lost;
 }
+
+/* ---------- preview a saved route before following it ---------- */
+let preview=null;
+const previewLayer=L.layerGroup().addTo(map);
+function pin(ll,label,cls){return L.marker(ll,{interactive:false,icon:L.divIcon({className:'pv-pin '+cls,html:'<span>'+label+'</span>',iconSize:null})})}
+function startPreview(t){
+  endPreview(true);
+  const pts=t.pts.map(p=>[p[0],p[1]]),cum=cumulative(pts),total=cum[cum.length-1],col=cssVar('var(--route)');
+  preview={t};follow=false;setCentreBtn();
+  L.polyline(pts,{color:'#fff',weight:12,interactive:false}).addTo(previewLayer);
+  L.polyline(pts,{color:col,weight:7,interactive:false}).addTo(previewLayer);
+  // arrows show which way the route runs
+  const every=Math.max(total/10,150);
+  for(let d=every/2;d<total-every/3;d+=every){const a=pointAt(pts,cum,d),b=pointAt(pts,cum,Math.min(total,d+15));
+    L.marker(a,{interactive:false,icon:L.divIcon({className:'pv-arrow',html:'<span style="transform:translate(-50%,-50%) rotate('+bearing(a,b)+'deg)">▲</span>',iconSize:null})}).addTo(previewLayer)}
+  pin(pts[0],'S','start').addTo(previewLayer);pin(pts[pts.length-1],'F','finish').addTo(previewLayer);
+  if(map.setBearing)map.setBearing(0);
+  $('pvName').textContent=t.name;
+  let sub=fmtDist(total);
+  if(pos){const n=nearest(pos,pts,cum);sub+=' · start is '+fmtDist(hav(pos,pts[0]))+' from you'+(n.along>200&&n.d<hav(pos,pts[0])*0.6?', nearest point '+fmtDist(n.d):'')}
+  $('pvSub').textContent=sub;
+  $('controls').hidden=true;$('preview').hidden=false;updateSpeedo();
+  const ph=$('preview').offsetHeight||140;
+  map.fitBounds(L.latLngBounds(pts),{paddingTopLeft:[30,140],paddingBottomRight:[30,ph+30],animate:false});
+}
+function endPreview(quiet){
+  if(!preview)return;
+  preview=null;previewLayer.clearLayers();$('preview').hidden=true;$('controls').hidden=!!plan;updateSpeedo();
+  if(!quiet)resumeFollow();
+}
+$('pvFollow').onclick=()=>{const t=preview.t;endPreview(true);if(guide)endGuide();startGuide(t,false)};
+$('pvBack').onclick=()=>{const t=preview.t;endPreview(true);if(guide)endGuide();startGuide(t,true)};
+$('pvClose').onclick=()=>endPreview();
 
 /* ---------- route planner: chain lanes together, roads in between ---------- */
 let plan=null;
@@ -1013,6 +1094,7 @@ $('btnClose').onclick=()=>$('menu').hidden=true;
 if(NATIVE&&APP)try{APP.addListener('resume',onWake);APP.addListener('appStateChange',st=>{if(st&&st.isActive)onWake()})}catch(e){console.error(e)}
 if(NATIVE&&APP)try{APP.addListener('backButton',()=>{
   if(!$('rename').hidden){$('rnCancel').click();return}
+  if(preview){endPreview();return}
   if(!$('confirm').hidden){$('cNo').click();return}
   if(!$('menu').hidden){$('menu').hidden=true;return}
   if(map._popup&&map.hasLayer(map._popup)){map.closePopup();return}
