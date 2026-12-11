@@ -110,6 +110,14 @@ input[type=file]{display:none}
   font:700 16px/24px var(--display);text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 .pv-pin.start span{background:var(--boat)}
 .pv-pin.finish span{background:var(--ink);color:var(--panel)}
+.pv-pin.both span{width:auto;padding:0 6px;border-radius:15px;background:linear-gradient(90deg,var(--boat) 50%,var(--ink) 50%);color:#fff}
+.pv-key{display:flex;align-items:center;gap:10px}
+.pv-fade{width:70px;height:10px;border-radius:5px;flex:none;background:linear-gradient(90deg,hsl(135,80%,40%),hsl(68,80%,45%),hsl(34,80%,46%),hsl(0,80%,40%))}
+.pv-key small{flex:1;min-width:0;color:var(--muted);font-size:12px}
+#pvPlay{min-height:40px;padding:0 14px;font-size:15px;flex:none}
+.pv-mile span{display:inline-block;transform:translate(-50%,-50%);background:#fff;color:#1d241c;border:2px solid #1d241c;border-radius:10px;
+  padding:0 5px;font:700 12px/16px var(--display);box-shadow:0 1px 3px rgba(0,0,0,.35);white-space:nowrap}
+.pv-dot span{display:inline-block;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:6px;background:var(--ink);border:4px solid var(--accent);box-shadow:0 1px 6px rgba(0,0,0,.5)}
 .pv-arrow span{display:inline-block;color:#fff;font-size:15px;line-height:1;text-shadow:0 0 2px rgba(0,0,0,.7)}
 #speedo{position:fixed;z-index:1000;left:max(14px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 92px);width:88px;height:88px;pointer-events:none}
 .sp-dial{position:absolute;inset:0;border-radius:50%;background:var(--panel);border:4px solid var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.35);
@@ -172,6 +180,7 @@ input[type=file]{display:none}
 
 <div id="preview" hidden>
   <div><b id="pvName"></b><span id="pvSub"></span></div>
+  <div class="pv-key"><span class="pv-fade"></span><small>Start → Finish · <span id="pvMiles"></span></small><button id="pvPlay">▶ Play</button></div>
   <div class="row"><button id="pvClose">Close</button><button id="pvBack">Reverse</button><button id="pvFollow" class="primary">Follow</button></div>
 </div>
 
@@ -243,7 +252,7 @@ const store={
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 };
 const $=id=>document.getElementById(id);
-const APP_VERSION='1.1';
+const APP_VERSION='1.2';
 window.addEventListener('error',e=>{try{toast('Error: '+e.message,6000)}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{toast('Error: '+((e.reason&&e.reason.message)||e.reason),6000)}catch(_){}});
 /* ---------- Android app (Capacitor) ---------- */
@@ -812,6 +821,7 @@ $('fileGpx').onchange=async e=>{
 /* ---------- guidance (return / follow) ---------- */
 let guide=null;
 const routeLine=L.polyline([],{color:cssVar('var(--route)'),weight:8,opacity:.75}).addTo(map);
+const guideArrowLayer=L.layerGroup().addTo(map);
 const doneLine=L.polyline([],{color:'#888',weight:8,opacity:.5}).addTo(map);
 const approachLine=L.polyline([],{color:cssVar('var(--ucr)'),weight:6,opacity:.9,dashArray:'1 10',lineCap:'round',interactive:false}).addTo(map);
 const toRoute=L.polyline([],{color:cssVar('var(--nomotor)'),weight:4,dashArray:'4 8'}).addTo(map);
@@ -842,11 +852,12 @@ async function startGuide(trip,reverse){
   if(!rec)trackLine.setLatLngs([]);routeLine.setLatLngs(pts);doneLine.setLatLngs([]);
   endMark.setLatLng(pts[pts.length-1]).addTo(map).bindTooltip(reverse?'Start point':'End',{permanent:false});
   map.fitBounds(routeLine.getBounds(),{padding:[40,40]});follow=true;
+  drawChevrons(guideArrowLayer,pts,cum,0,90);
   $('guide').hidden=false;startWatch();keepAwake();setMode();
   $('sDist').textContent=miles(guide.cum[guide.cum.length-1]).toFixed(2);
   if(pos)updateGuide();else $('guideText').innerHTML='<b>Finding you…</b><span>Waiting for GPS</span>';
 }
-function endGuide(){guide=null;approachLine.setLatLngs([]);routeLine.setLatLngs([]);doneLine.setLatLngs([]);toRoute.setLatLngs([]);map.removeLayer(endMark);$('guide').hidden=true;setMode()}
+function endGuide(){guide=null;guideArrowLayer.clearLayers();approachLine.setLatLngs([]);routeLine.setLatLngs([]);doneLine.setLatLngs([]);toRoute.setLatLngs([]);map.removeLayer(endMark);$('guide').hidden=true;setMode()}
 /* Getting to the route: when you're well away from it, fetch a road route to where you should join
    (the start, or the next point along if you've already ridden some of it) and guide along that. */
 const APPROACH_MIN=150;   // metres off the route before a road route is worth fetching
@@ -918,32 +929,81 @@ function updateGuide(){
 /* ---------- preview a saved route before following it ---------- */
 let preview=null;
 const previewLayer=L.layerGroup().addTo(map);
+const pvArrowLayer=L.layerGroup().addTo(map);
 function pin(ll,label,cls){return L.marker(ll,{interactive:false,icon:L.divIcon({className:'pv-pin '+cls,html:'<span>'+label+'</span>',iconSize:null})})}
+/* Direction arrows drawn as little chevrons on the line itself, spaced by screen distance so there are
+   always plenty at any zoom. They're map shapes, so they turn with the map in direction-up mode. */
+function drawChevrons(layer,pts,cum,fromD,gapPx){
+  layer.clearLayers();
+  if(!pts||pts.length<2)return;
+  const z=map.getZoom(),P=pts.map(p=>map.project(p,z)),total=cum[cum.length-1];
+  const metresPerPx=Math.max(0.05,cum[cum.length-1]/Math.max(1,P.reduce((s,p,i)=>i?s+p.distanceTo(P[i-1]):0,0)));
+  const step=gapPx*metresPerPx,size=6;
+  for(let d=(fromD||0)+step/2;d<total-step/4;d+=step){
+    let i=1;while(i<cum.length-1&&cum[i]<d)i++;
+    const a=P[i-1],b=P[i],f=(d-cum[i-1])/((cum[i]-cum[i-1])||1),c=a.add(b.subtract(a).multiplyBy(f));
+    let dx=b.x-a.x,dy=b.y-a.y;const L0=Math.hypot(dx,dy)||1;dx/=L0;dy/=L0;
+    const tip=L.point(c.x+dx*size,c.y+dy*size),l=L.point(c.x-dx*size-dy*size,c.y-dy*size+dx*size),r=L.point(c.x-dx*size+dy*size,c.y-dy*size-dx*size);
+    const ll=[l,tip,r].map(p=>map.unproject(p,z));
+    L.polyline(ll,{color:'#1d241c',weight:6,opacity:.75,lineCap:'round',lineJoin:'round',interactive:false}).addTo(layer);
+    L.polyline(ll,{color:'#fff',weight:3,lineCap:'round',lineJoin:'round',interactive:false}).addTo(layer);
+  }
+}
+// start-to-finish colour fade: green at the start, through yellow and orange, to red at the finish
+const fadeColour=f=>'hsl('+Math.round(135-135*f)+',80%,'+Math.round(40+6*Math.sin(f*Math.PI))+'%)';
+function niceStep(total){const mi=total/1609.344;for(const s of [0.5,1,2,5,10,20,25,50])if(mi/s<=10)return s;return 100}
 function startPreview(t){
   endPreview(true);
-  const pts=t.pts.map(p=>[p[0],p[1]]),cum=cumulative(pts),total=cum[cum.length-1],col=cssVar('var(--route)');
-  preview={t};follow=false;setCentreBtn();
-  L.polyline(pts,{color:'#fff',weight:12,interactive:false}).addTo(previewLayer);
-  L.polyline(pts,{color:col,weight:7,interactive:false}).addTo(previewLayer);
-  // arrows show which way the route runs
-  const every=Math.max(total/10,150);
-  for(let d=every/2;d<total-every/3;d+=every){const a=pointAt(pts,cum,d),b=pointAt(pts,cum,Math.min(total,d+15));
-    L.marker(a,{interactive:false,icon:L.divIcon({className:'pv-arrow',html:'<span style="transform:translate(-50%,-50%) rotate('+bearing(a,b)+'deg)">▲</span>',iconSize:null})}).addTo(previewLayer)}
-  pin(pts[0],'S','start').addTo(previewLayer);pin(pts[pts.length-1],'F','finish').addTo(previewLayer);
+  const pts=t.pts.map(p=>[p[0],p[1]]),cum=cumulative(pts),total=cum[cum.length-1];
+  preview={t,pts,cum};follow=false;setCentreBtn();
+  L.polyline(pts,{color:'#fff',weight:13,interactive:false}).addTo(previewLayer);
+  // draw in short pieces so each piece gets its place-in-the-route colour (later passes sit on top)
+  const N=Math.min(120,Math.max(20,Math.round(total/400)));let i=0;
+  for(let k=0;k<N;k++){
+    const d1=total*(k+1)/N,seg=[pointAt(pts,cum,total*k/N)];
+    while(i<pts.length&&cum[i]<d1){if(cum[i]>total*k/N)seg.push(pts[i]);i++}
+    seg.push(pointAt(pts,cum,d1));
+    L.polyline(seg,{color:fadeColour((k+0.5)/N),weight:8,lineCap:'round',lineJoin:'round',interactive:false}).addTo(previewLayer);
+  }
+  // mile markers, so you can see the order where the route doubles back on itself
+  const st=niceStep(total),stepM=st*1609.344;
+  for(let d=stepM;d<total-stepM*0.4;d+=stepM){
+    L.marker(pointAt(pts,cum,d),{interactive:false,icon:L.divIcon({className:'pv-mile',html:'<span>'+(Math.round(d/1609.344*10)/10)+'</span>',iconSize:null})}).addTo(previewLayer)}
+  // a loop that finishes where it started gets one shared start/finish pin
+  if(hav(pts[0],pts[pts.length-1])<80)pin(pts[0],'S/F','start finish both').addTo(previewLayer);
+  else{pin(pts[0],'S','start').addTo(previewLayer);pin(pts[pts.length-1],'F','finish').addTo(previewLayer)}
   if(map.setBearing)map.setBearing(0);
   $('pvName').textContent=t.name;
   let sub=fmtDist(total);
-  if(pos){const n=nearest(pos,pts,cum);sub+=' · start is '+fmtDist(hav(pos,pts[0]))+' from you'+(n.along>200&&n.d<hav(pos,pts[0])*0.6?', nearest point '+fmtDist(n.d):'')}
+  if(pos){const d0=hav(pos,pts[0]),n=nearest(pos,pts,cum);
+    sub+=n.d<30?' · you\'re on the route, '+fmtDist(n.along)+' in':' · start is '+fmtDist(d0)+' from you'+(n.along>200&&n.d<d0*0.6?', nearest point '+fmtDist(n.d):'')}
   $('pvSub').textContent=sub;
+  $('pvMiles').textContent='mile markers every '+st+' mi';
   $('controls').hidden=true;$('preview').hidden=false;updateSpeedo();
-  const ph=$('preview').offsetHeight||140;
+  const ph=$('preview').offsetHeight||160;
   map.fitBounds(L.latLngBounds(pts),{paddingTopLeft:[30,140],paddingBottomRight:[30,ph+30],animate:false});
+  drawChevrons(pvArrowLayer,pts,cum,0,70);
+}
+function stopPlay(){if(preview&&preview.play){cancelAnimationFrame(preview.play.raf);previewLayer.removeLayer(preview.play.dot);preview.play=null;$('pvPlay').textContent='▶ Play'}}
+// a dot rides the route from start to finish, so loops and crossings are easy to follow
+function playPreview(){
+  if(!preview)return;if(preview.play){stopPlay();return}
+  const {pts,cum}=preview,total=cum[cum.length-1],dur=Math.min(20000,Math.max(6000,total/30));
+  const dot=L.marker(pts[0],{interactive:false,zIndexOffset:2000,icon:L.divIcon({className:'pv-dot',html:'<span></span>',iconSize:null})}).addTo(previewLayer);
+  const t0=performance.now();preview.play={dot,raf:0};$('pvPlay').textContent='■ Stop';
+  const tick=now=>{if(!preview||!preview.play)return;const f=Math.min(1,(now-t0)/dur);
+    dot.setLatLng(pointAt(pts,cum,total*f));
+    if(f<1)preview.play.raf=requestAnimationFrame(tick);else setTimeout(stopPlay,800)};
+  preview.play.raf=requestAnimationFrame(tick);
 }
 function endPreview(quiet){
   if(!preview)return;
-  preview=null;previewLayer.clearLayers();$('preview').hidden=true;$('controls').hidden=!!plan;updateSpeedo();
+  stopPlay();preview=null;previewLayer.clearLayers();pvArrowLayer.clearLayers();$('preview').hidden=true;$('controls').hidden=!!plan;updateSpeedo();
   if(!quiet)resumeFollow();
 }
+// keep the arrows spaced nicely as you zoom (preview and the route you're following)
+map.on('zoomend',()=>{if(preview)drawChevrons(pvArrowLayer,preview.pts,preview.cum,0,70);if(guide)drawChevrons(guideArrowLayer,guide.pts,guide.cum,0,90)});
+$('pvPlay').onclick=playPreview;
 $('pvFollow').onclick=()=>{const t=preview.t;endPreview(true);if(guide)endGuide();startGuide(t,false)};
 $('pvBack').onclick=()=>{const t=preview.t;endPreview(true);if(guide)endGuide();startGuide(t,true)};
 $('pvClose').onclick=()=>endPreview();
