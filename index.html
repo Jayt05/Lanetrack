@@ -139,10 +139,15 @@ input[type=file]{display:none}
   width:48px;height:48px;min-height:48px;border-radius:50%;padding:4px}
 #btnNorth svg{width:40px;height:40px;transition:transform .25s linear}
 #guide:not([hidden])~#btnNorth{top:calc(env(safe-area-inset-top,0px) + 170px)}
-#preview,#plan{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -2px 12px rgba(0,0,0,.2);
+#editPanel,#preview,#plan{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -2px 12px rgba(0,0,0,.2);
   padding:12px max(12px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 10px) max(12px,env(safe-area-inset-left,0px));display:grid;gap:10px}
 #plan b,#preview b{font:700 24px/1.1 var(--display);display:block;overflow-wrap:anywhere}
 #preview span{color:var(--muted);font-size:13px}
+#editPanel b{font:700 22px/1.1 var(--display);display:block}
+#edHelp{display:block;color:var(--ink);font-size:15px;margin-top:4px}
+#editPanel .row button{min-height:52px}
+.ed-cut span{display:inline-block;transform:translate(-50%,-50%);width:32px;height:32px;border-radius:50%;background:#d32f2f;color:#fff;border:3px solid #fff;
+  font-size:17px;line-height:26px;text-align:center;box-shadow:0 1px 5px rgba(0,0,0,.45)}
 #preview .row button{min-height:52px}
 #preview .row button:last-child{flex:1.4}
 #plan span{color:var(--muted);font-size:13px}
@@ -181,7 +186,12 @@ input[type=file]{display:none}
 <div id="preview" hidden>
   <div><b id="pvName"></b><span id="pvSub"></span></div>
   <div class="pv-key"><span class="pv-fade"></span><small>Start → Finish · <span id="pvMiles"></span></small><button id="pvPlay">▶ Play</button></div>
-  <div class="row"><button id="pvClose">Close</button><button id="pvBack">Reverse</button><button id="pvFollow" class="primary">Follow</button></div>
+  <div class="row"><button id="pvClose">Close</button><button id="pvEdit">Edit</button><button id="pvBack">Reverse</button><button id="pvFollow" class="primary">Follow</button></div>
+</div>
+
+<div id="editPanel" hidden>
+  <div><b>Edit route · <span id="edDist"></span></b><span id="edHelp"></span></div>
+  <div class="row"><button id="edUndo">Undo</button><button id="edClose">Close</button><button id="edCut" class="danger">Cut</button><button id="edSave" class="primary">Save</button></div>
 </div>
 
 <div id="plan" hidden>
@@ -252,7 +262,7 @@ const store={
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 };
 const $=id=>document.getElementById(id);
-const APP_VERSION='1.2';
+const APP_VERSION='1.3';
 window.addEventListener('error',e=>{try{toast('Error: '+e.message,6000)}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{toast('Error: '+((e.reason&&e.reason.message)||e.reason),6000)}catch(_){}});
 /* ---------- Android app (Capacitor) ---------- */
@@ -358,6 +368,7 @@ function laneInfo(id){
 }
 function onLaneTap(id,e){
   if(e.originalEvent)L.DomEvent.stop(e.originalEvent);
+  if(edit){onEditTap(e.latlng);return}
   if(plan){addLane(id);return}
   L.popup().setLatLng(e.latlng).setContent(laneInfo(id)).openOn(map);
 }
@@ -586,7 +597,7 @@ function limitHere(){
 }
 function updateSpeedo(){
   const el=$('speedo');if(!el)return;
-  el.hidden=!$('optSpeedo').checked||!pos||!!plan||!!preview;
+  el.hidden=!$('optSpeedo').checked||!pos||!!plan||!!preview||!!edit;
   if(el.hidden)return;
   const mph=speed!=null&&speed>=0?Math.round(speed*2.23694):0;
   $('spNow').textContent=mph;
@@ -697,7 +708,7 @@ function resumeFollow(){
 function autoResume(){
   if(follow||!pos)return;
   const moving=speed!=null&&speed>2;
-  if(preview||plan)return;
+  if(preview||plan||edit)return;
   if((rec||guide||moving)&&Date.now()-lastTouch>RESUME_MS)resumeFollow();
 }
 setInterval(autoResume,2000);
@@ -865,19 +876,26 @@ async function fetchApproach(target){
   const g=guide;if(!g||g.apFetching)return;
   g.apFetching=true;g.apLast=Date.now();
   const from=[+pos[0].toFixed(5),+pos[1].toFixed(5)],to=[+target[0].toFixed(5),+target[1].toFixed(5)];
-  const c=await connector(from,to);
+  let c;try{c=await connector(from,to)}catch(e){c={road:false}}
   if(guide!==g)return;
   g.apFetching=false;
-  if(c.road&&c.pts.length>2){g.approach={pts:c.pts,cum:cumulative(c.pts),target};approachLine.setLatLngs(c.pts)}
-  else{g.approach=null;approachLine.setLatLngs([])}
+  if(c.road&&c.pts.length>2){g.approach={pts:c.pts,cum:cumulative(c.pts),target};g.apFailed=false;approachLine.setLatLngs(c.pts)}
+  else{g.approach=null;g.apFailed=true;approachLine.setLatLngs([])}
   if(pos)updateGuide();
 }
 function updateGuide(){
   const g=guide,total=g.cum[g.cum.length-1],thresh=+$('optThresh').value;
   let n;
   if(!g.started){
-    // not on it yet: join wherever you meet it
-    n=firstWithin(pos,g.pts,g.cum,thresh)||nearest(pos,g.pts,g.cum);
+    // Not on it yet. You can join a little way along from where you meant to start (the start, or the point you
+    // picked) – up to 5 km or a quarter of the route – but not miles further on, and not riding against the route.
+    // Without this, riding past the finish of a loop on your way to the start "joined" you with 0.1 mi to go.
+    const lo=Math.max(0,g.joinFrom-500),hi=g.joinFrom+Math.max(5000,total*0.25);
+    n=nearestIn(pos,g.pts,g.cum,lo,hi);
+    if(n.d<thresh&&heading!=null&&speed!=null&&speed>2){
+      const rb=bearing(n.pt,pointAt(g.pts,g.cum,Math.min(total,n.along+30)));
+      if(Math.abs(angDiff(rb,heading))>75)n={...n,d:thresh+1};   // crossing it or riding it backwards: not joined yet
+    }
   }else{
     n=nearestIn(pos,g.pts,g.cum,g.best-300,g.best+2000);
     if(n.d>thresh){
@@ -905,11 +923,11 @@ function updateGuide(){
     remaining+=left;toRoute.setLatLngs([]);
     target=pointAt(A.pts,A.cum,ap.along+40);
     title=fmtDist(left)+(toStart?' to the start':g.started?' to rejoin':' to join the route');
-    sub='Follow the blue road route'+(g.started?'':' · or join the route anywhere');
+    sub='Follow the blue road route'+(g.started?'':' · or join the route near the start');
   }else if(off){
     target=join;toRoute.setLatLngs([pos,join]);
     title=fmtDist(hav(pos,join))+(toStart?' to the start':g.started?' off route':' to join the route');
-    sub=g.apFetching?'Finding a road route…':'Head '+compass(bearing(pos,target))+(g.started?' to rejoin your track':' · or join the route anywhere');
+    sub=g.apFetching?'Finding a road route…':(g.apFailed?'No road route (signal?) – ':'')+'Head '+compass(bearing(pos,target))+(g.started?' to rejoin your track':' · or join the route near the start');
   }else{
     toRoute.setLatLngs([]);target=pointAt(g.pts,g.cum,g.best+40);
     title=fmtDist(remaining)+' to go';sub=g.reverse?'On your track – heading back':'On route';
@@ -1004,6 +1022,99 @@ function endPreview(quiet){
 // keep the arrows spaced nicely as you zoom (preview and the route you're following)
 map.on('zoomend',()=>{if(preview)drawChevrons(pvArrowLayer,preview.pts,preview.cum,0,70);if(guide)drawChevrons(guideArrowLayer,guide.pts,guide.cum,0,90)});
 $('pvPlay').onclick=playPreview;
+$('pvEdit').onclick=()=>{const t=preview.t;endPreview(true);startEdit(t)};
+
+/* ---------- edit a saved route: cut out a section ----------
+   Tap where the bit you don't want starts, then where it ends. Cutting from the very start or to the very end
+   just trims the route; cutting out a middle section joins the two ends back up by road. */
+let edit=null;
+const editLayer=L.layerGroup().addTo(map),editArrows=L.layerGroup().addTo(map);
+function drawRouteFade(layer,pts,cum){
+  const total=cum[cum.length-1];
+  L.polyline(pts,{color:'#fff',weight:13,interactive:false}).addTo(layer);
+  const N=Math.min(120,Math.max(20,Math.round(total/400)));let i=0;
+  for(let k=0;k<N;k++){const d1=total*(k+1)/N,seg=[pointAt(pts,cum,total*k/N)];
+    while(i<pts.length&&cum[i]<d1){if(cum[i]>total*k/N)seg.push(pts[i]);i++}
+    seg.push(pointAt(pts,cum,d1));
+    L.polyline(seg,{color:fadeColour((k+0.5)/N),weight:8,lineCap:'round',lineJoin:'round',interactive:false}).addTo(layer)}
+  if(hav(pts[0],pts[pts.length-1])<80)pin(pts[0],'S/F','start finish both').addTo(layer);
+  else{pin(pts[0],'S','start').addTo(layer);pin(pts[pts.length-1],'F','finish').addTo(layer)}
+}
+function sliceRoute(pts,cum,a,b){
+  const out=[pointAt(pts,cum,a)];for(let i=0;i<pts.length;i++)if(cum[i]>a&&cum[i]<b)out.push(pts[i]);out.push(pointAt(pts,cum,b));return out;
+}
+function startEdit(t){
+  const pts=t.pts.map(p=>[p[0],p[1]]);
+  edit={t,pts,cum:cumulative(pts),history:[],a:null,b:null,busy:false};follow=false;setCentreBtn();
+  if(map.setBearing)map.setBearing(0);
+  $('controls').hidden=true;$('editPanel').hidden=false;updateSpeedo();
+  renderEdit(true);
+}
+function renderEdit(fit){
+  const e=edit;editLayer.clearLayers();
+  drawRouteFade(editLayer,e.pts,e.cum);
+  const total=e.cum[e.cum.length-1];
+  if(e.a!=null){
+    const scis=d=>L.marker(pointAt(e.pts,e.cum,d),{interactive:false,zIndexOffset:2000,icon:L.divIcon({className:'ed-cut',html:'<span>✂</span>',iconSize:null})}).addTo(editLayer);
+    if(e.b!=null){const A=Math.min(e.a,e.b),B=Math.max(e.a,e.b),sel=sliceRoute(e.pts,e.cum,A,B);
+      L.polyline(sel,{color:'#fff',weight:16,interactive:false}).addTo(editLayer);
+      L.polyline(sel,{color:'#d32f2f',weight:10,dashArray:'12 8',interactive:false}).addTo(editLayer);
+      scis(A);scis(B);}
+    else scis(e.a);
+  }
+  drawChevrons(editArrows,e.pts,e.cum,0,70);
+  $('edDist').textContent=t2(total);
+  const A=e.a!=null&&e.b!=null?Math.min(e.a,e.b):null,B=A!=null?Math.max(e.a,e.b):null;
+  $('edHelp').textContent=e.busy?'Joining the ends by road…':
+    e.a==null?'Tap the route where the bit you want to cut starts.':
+    e.b==null?'Now tap where it ends.':
+    'Cut '+fmtDist(B-A)+(A<30?' from the start':B>total-30?' off the end':' – the ends get joined by road')+'.';
+  $('edCut').disabled=A==null||e.busy;$('edUndo').disabled=!e.history.length||e.busy;$('edSave').disabled=!e.history.length||e.busy;
+  if(fit){const ph=$('editPanel').offsetHeight||170;map.fitBounds(L.latLngBounds(e.pts),{paddingTopLeft:[30,140],paddingBottomRight:[30,ph+30],animate:false})}
+}
+const t2=m=>fmtDist(m);
+function onEditTap(ll){
+  const e=edit;if(e.busy)return;
+  const p=[ll.lat,ll.lng],n=nearest(p,e.pts,e.cum);
+  // must tap on (or very near) the line: 40 pixels at the current zoom
+  const px=map.latLngToContainerPoint(n.pt).distanceTo(map.latLngToContainerPoint(ll));
+  if(px>40){toast('Tap on the route line',1500);return}
+  if(e.a==null||e.b!=null){e.a=n.along;e.b=null}else e.b=n.along;
+  if(e.b!=null&&Math.abs(e.b-e.a)<20){e.b=null;toast('Tap a bit further along',1500)}
+  renderEdit(false);
+}
+async function cutSelection(){
+  const e=edit;if(e.a==null||e.b==null||e.busy)return;
+  const A=Math.min(e.a,e.b),B=Math.max(e.a,e.b),total=e.cum[e.cum.length-1];
+  let out;
+  if(A<30&&B>total-30){toast('That would cut the whole route');return}
+  if(A<30)out=sliceRoute(e.pts,e.cum,B,total);
+  else if(B>total-30)out=sliceRoute(e.pts,e.cum,0,A);
+  else{
+    const before=sliceRoute(e.pts,e.cum,0,A),after=sliceRoute(e.pts,e.cum,B,total);
+    e.busy=true;renderEdit(false);
+    let c;try{c=await connector(before[before.length-1],after[0])}catch(x){c={road:false,pts:[before[before.length-1],after[0]]}}
+    e.busy=false;if(edit!==e)return;
+    if(!c.road)toast('No road route found (signal?) – joined with a straight line',3500);
+    out=before.concat(c.pts.slice(1,-1),after);
+  }
+  e.history.push(e.pts);e.pts=out;e.cum=cumulative(out);e.a=e.b=null;
+  renderEdit(false);toast('Cut. Save when you\'re happy',1800);
+}
+function endEdit(){edit=null;editLayer.clearLayers();editArrows.clearLayers();$('editPanel').hidden=true;$('controls').hidden=!!plan;updateSpeedo();resumeFollow()}
+map.on('click',e=>{if(edit)onEditTap(e.latlng)});
+map.on('zoomend',()=>{if(edit)drawChevrons(editArrows,edit.pts,edit.cum,0,70)});
+$('edCut').onclick=cutSelection;
+$('edUndo').onclick=()=>{const e=edit;if(!e||!e.history.length)return;e.pts=e.history.pop();e.cum=cumulative(e.pts);e.a=e.b=null;renderEdit(false)};
+$('edClose').onclick=async()=>{if(!edit.history.length||await ask('Close without saving?','Your cuts to this route will be lost.','Close'))endEdit()};
+$('edSave').onclick=async()=>{
+  const e=edit;if(!e.history.length)return;
+  const replace=await ask('Save edited route','Replace "'+e.t.name+'", or keep the original and save this as a copy?','Replace','Save as copy',true);
+  const all=trips();
+  if(replace){const x=all.find(y=>y.id===e.t.id);if(x){x.pts=e.pts;store.set('lt_trips',all)}else saveTrip({...e.t,pts:e.pts})}
+  else saveTrip({id:Date.now(),name:e.t.name+' (edited)',start:Date.now()/1000,pts:e.pts});
+  toast(replace?'Route updated':'Saved as a copy',1800);endEdit();
+};
 $('pvFollow').onclick=()=>{const t=preview.t;endPreview(true);if(guide)endGuide();startGuide(t,false)};
 $('pvBack').onclick=()=>{const t=preview.t;endPreview(true);if(guide)endGuide();startGuide(t,true)};
 $('pvClose').onclick=()=>endPreview();
@@ -1074,13 +1185,18 @@ function addPlanPoint(ll){addItem({type:'point',name:'Point',pts:[[+ll.lat.toFix
 async function connector(a,b){
   if(hav(a,b)<25)return {pts:[a,b],road:true};
   const key=a.join()+'|'+b.join();if(connCache.has(key))return connCache.get(key);
-  let res;
-  try{
-    const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`);
-    const j=await r.json();if(j.code!=='Ok')throw 0;
-    res={pts:[a].concat(j.routes[0].geometry.coordinates.map(c=>[+c[1].toFixed(5),+c[0].toFixed(5)]),[b]),road:true};
-  }catch(e){res={pts:[a,b],road:false}}       // no route found: straight line, drawn dotted
-  connCache.set(key,res);return res;
+  // two free routing servers: if one is slow or down, try the other (each gets 10 seconds)
+  const q=`${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`;
+  for(const base of ['https://router.project-osrm.org/route/v1/driving/','https://routing.openstreetmap.de/routed-car/route/v1/driving/']){
+    try{
+      const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),10000);
+      const r=await fetch(base+q,{signal:ctl.signal});clearTimeout(tm);
+      const j=await r.json();if(j.code!=='Ok'||!j.routes||!j.routes.length)throw 0;
+      const res={pts:[a].concat(j.routes[0].geometry.coordinates.map(c=>[+c[1].toFixed(5),+c[0].toFixed(5)]),[b]),road:true};
+      connCache.set(key,res);return res;
+    }catch(e){}
+  }
+  return {pts:[a,b],road:false};       // no route found (no signal or servers down): straight line, drawn dotted; try again later
 }
 let planSeq=0;
 async function renderPlan(){
@@ -1157,6 +1273,7 @@ if(NATIVE&&APP)try{APP.addListener('resume',onWake);APP.addListener('appStateCha
 if(NATIVE&&APP)try{APP.addListener('backButton',()=>{
   if(!$('rename').hidden){$('rnCancel').click();return}
   if(preview){endPreview();return}
+  if(edit){$('edClose').click();return}
   if(!$('confirm').hidden){$('cNo').click();return}
   if(!$('menu').hidden){$('menu').hidden=true;return}
   if(map._popup&&map.hasLayer(map._popup)){map.closePopup();return}
