@@ -252,7 +252,7 @@ input[type=file]{display:none}
     <button id="btnImport">Import GPX</button>
     <button id="btnClose" class="primary">Close</button>
   </div>
-  <input type="file" id="fileGpx" accept=".gpx,application/gpx+xml,text/xml">
+  <input type="file" id="fileGpx">
 </div>
 
 <form id="rename" class="sheet top" hidden>
@@ -279,7 +279,7 @@ const store={
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 };
 const $=id=>document.getElementById(id);
-const APP_VERSION='1.4';
+const APP_VERSION='1.5';
 window.addEventListener('error',e=>{try{toast('Error: '+e.message,6000)}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{toast('Error: '+((e.reason&&e.reason.message)||e.reason),6000)}catch(_){}});
 /* ---------- Android app (Capacitor) ---------- */
@@ -870,13 +870,16 @@ async function shareGpxNative(name,text){
 }
 $('btnImport').onclick=()=>$('fileGpx').click();
 $('fileGpx').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;
-  const doc=new DOMParser().parseFromString(await f.text(),'application/xml');
-  let nodes=[...doc.getElementsByTagName('trkpt')];if(!nodes.length)nodes=[...doc.getElementsByTagName('rtept')];
-  const pts=nodes.map(n=>[+n.getAttribute('lat'),+n.getAttribute('lon')]).filter(p=>!isNaN(p[0]));
-  if(pts.length<2){toast('No track found in that file');return}
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  // any file can be picked (Android doesn't recognise .gpx as a type), so check it really is a GPX track
+  let text='';try{text=await f.text()}catch(x){toast('Couldn\'t read that file');return}
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  if(doc.getElementsByTagName('parsererror').length||!/<gpx[\s>]/i.test(text.slice(0,4000))){toast('That isn\'t a GPX file – pick a .gpx route or track',3500);return}
+  const get=tag=>[...doc.getElementsByTagNameNS('*',tag)];
+  let nodes=get('trkpt');if(!nodes.length)nodes=get('rtept');
+  const pts=nodes.map(n=>[+n.getAttribute('lat'),+n.getAttribute('lon')]).filter(p=>isFinite(p[0])&&isFinite(p[1]));
+  if(pts.length<2){toast('No track or route found in that file');return}
   saveTrip({id:Date.now(),name:f.name.replace(/\.gpx$/i,''),start:Date.now()/1000,pts});renderTrips();toast('Imported '+fmtDist(pathLen(pts)));
-  e.target.value='';
 };
 
 /* ---------- guidance (return / follow) ---------- */
