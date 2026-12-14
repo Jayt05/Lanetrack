@@ -36,9 +36,9 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 var(--body);overflow:hi
 /* Stats strip */
 #stats{position:fixed;top:0;left:0;right:0;z-index:1000;
   padding:calc(env(safe-area-inset-top,0px) + 8px) max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px));
-  background:var(--panel);border-bottom:1px solid var(--line);display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  background:var(--panel);border-bottom:1px solid var(--line);display:grid;grid-template-columns:1.25fr 1.25fr 1fr 1fr;gap:8px}
 .stat{min-width:0}
-.stat b{display:block;font:700 26px/1 var(--display);font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat b{display:block;font:700 24px/1 var(--display);font-variant-numeric:tabular-nums;white-space:nowrap}
 .stat span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 #mode{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:-14px;
   font:700 12px var(--display);letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:4px;
@@ -55,6 +55,21 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 var(--body);overflow:hi
 #guideText b{font:700 22px/1.1 var(--display);display:block}
 #guideText span{color:var(--muted);font-size:13px}
 #guideText{flex:1;min-width:0}
+#guideText em{display:block;font:700 17px/1.15 var(--display);font-style:normal;letter-spacing:.02em}
+#arrow svg{width:100%;height:100%;display:block}
+#btnSatnav{position:fixed;left:50%;transform:translateX(-50%);z-index:1001;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);
+  min-height:52px;padding:0 24px;border-radius:26px;background:var(--ink);color:var(--panel);font-size:19px;box-shadow:0 2px 10px rgba(0,0,0,.35);display:flex;align-items:center;gap:8px}
+#btnSatnav svg{width:20px;height:20px}
+/* satnav view */
+body.satnav #guide{background:#1d241c;border-color:#1d241c;color:#fff;padding:12px 14px;gap:14px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+body.satnav #guide.off{background:#7a1c1c;border-color:#7a1c1c}
+body.satnav #arrow{width:84px;height:84px}
+body.satnav #guideText b{color:#fff}
+body.satnav #guide.turnmode #guideText b{font-size:44px;line-height:1}
+body.satnav #guideText em{font-size:24px;color:#fff;margin-top:2px}
+body.satnav #guideText span{color:#c9d1c2;font-size:15px;margin-top:3px;display:block}
+body.satnav #btnEndGuide{color:#c9d1c2}
+body.satnav #loading,body.satnav #btnNorth{display:none!important}
 #btnEndGuide{flex:none;width:44px;height:44px;min-height:44px;padding:0;font-size:20px;box-shadow:none;background:transparent;color:var(--muted)}
 #btnRecentre{position:fixed;left:50%;transform:translateX(-50%);z-index:1001;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);
   min-height:48px;padding:0 22px;border-radius:24px;background:var(--accent);color:#fff;font-size:18px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
@@ -164,12 +179,13 @@ input[type=file]{display:none}
 <div id="stats">
   <div class="stat"><b id="sDist">0.00</b><span>miles</span></div>
   <div class="stat"><b id="sTime">0:00</b><span>time</span></div>
-  <div class="stat"><b id="sSpeed">–</b><span>mph</span></div>
+  <div class="stat"><b id="sAvg">–</b><span>avg mph</span></div>
+  <div class="stat"><b id="sTop">–</b><span>top mph</span></div>
   <div id="mode">Ready</div>
 </div>
 
 <div id="guide" hidden>
-  <svg id="arrow" viewBox="0 0 52 52"><circle cx="26" cy="26" r="25" fill="var(--route)"/><path d="M26 8 L38 38 L26 31 L14 38 Z" fill="#fff"/></svg>
+  <div id="arrow"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="25" fill="var(--route)"/><path d="M26 8 L38 38 L26 31 L14 38 Z" fill="#fff"/></svg></div>
   <div id="guideText"><b>–</b><span>–</span></div>
   <button id="btnEndGuide" aria-label="End navigation">✕</button>
 </div>
@@ -200,6 +216,7 @@ input[type=file]{display:none}
 </div>
 
 <button id="btnRecentre" hidden>Re-centre</button>
+<button id="btnSatnav" hidden><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 L20 21 L12 16 L4 21 Z"/></svg> Satnav</button>
 <div id="speedo" hidden aria-live="off"><div class="sp-dial"><b id="spNow">0</b><span>mph</span></div><div id="spLimit" class="sp-limit" hidden>30</div></div>
 
 <div id="menu" class="sheet" hidden>
@@ -262,7 +279,7 @@ const store={
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 };
 const $=id=>document.getElementById(id);
-const APP_VERSION='1.3';
+const APP_VERSION='1.4';
 window.addEventListener('error',e=>{try{toast('Error: '+e.message,6000)}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{toast('Error: '+((e.reason&&e.reason.message)||e.reason),6000)}catch(_){}});
 /* ---------- Android app (Capacitor) ---------- */
@@ -548,7 +565,7 @@ function onPos(p){
   else if(follow)keepCentred();
   if(rec)addPoint(p);
   if(guide)updateGuide();
-  $('sSpeed').textContent=speed!=null&&speed>=0?(speed*2.23694).toFixed(0):'–';
+  rideFix(p);
   updateSpeedo();
 }
 /* ---------- speedo + speed limit (from OpenStreetMap's maxspeed tags) ---------- */
@@ -628,14 +645,15 @@ function checkMapSize(){
 }
 function recentreHard(){
   if(!pos)return;
-  map.setView(pos,map.getZoom(),{animate:false});
+  map.setView(viewCentre(),map.getZoom(),{animate:false});
   scheduleRotate();
 }
 // small moves glide; if we've somehow drifted a long way, jump straight back instead
 function keepCentred(){
-  const c=map.latLngToContainerPoint(pos),s=map.getSize();
+  const v=viewCentre(),c=map.latLngToContainerPoint(v),s=map.getSize();
+  if(satnav&&Date.now()-satZoomAt>8000&&map.getZoom()!==satnavZoom()){satZoomAt=Date.now();map.setZoom(satnavZoom(),{animate:false});return recentreHard()}
   if(Math.hypot(c.x-s.x/2,c.y-s.y/2)>s.y/4)recentreHard();
-  else map.panTo(pos,{animate:true});
+  else map.panTo(v,{animate:true});
 }
 function onWake(){
   setTimeout(()=>{checkMapSize();map.invalidateSize({pan:false,animate:false});if(follow&&pos)recentreHard()},300);
@@ -657,8 +675,8 @@ function setHeading(h,k){heading=heading==null?h:(heading+angDiff(heading,h)*k+3
 function scheduleRotate(){if(rotPending)return;rotPending=true;requestAnimationFrame(applyRotate)}
 function applyRotate(){
   rotPending=false;
-  if(follow&&headingUp&&heading!=null&&Math.abs(angDiff(-mapBearing(),heading))>1.5){
-    map.setBearing(-heading);if(follow&&pos)map.panTo(pos,{animate:false});
+  if(follow&&(headingUp||satnav)&&heading!=null&&Math.abs(angDiff(-mapBearing(),heading))>1.5){
+    map.setBearing(-heading);if(follow&&pos)map.panTo(viewCentre(),{animate:false});
   }
   const el=me.getElement&&me.getElement();
   if(el){const d=el.querySelector('.me');d.classList.toggle('has-heading',heading!=null);
@@ -684,7 +702,7 @@ async function startCompass(){
     window.addEventListener('deviceorientationabsolute',onCompass);window.addEventListener('deviceorientation',onCompass);compassOn=true;
   }catch(e){}
 }
-function setCentreBtn(){const b=$('btnCentre');b.classList.toggle('on',follow);$('btnRecentre').hidden=follow||!pos;b.innerHTML=headingUp?ICON_HEAD:ICON_CROSS;
+function setCentreBtn(){const b=$('btnCentre');b.classList.toggle('on',follow);$('btnRecentre').hidden=follow||!pos||!!guide;b.innerHTML=headingUp?ICON_HEAD:ICON_CROSS;
   b.setAttribute('aria-label',headingUp?'Map follows your direction':'Map points north')}
 function setHeadingUp(on){
   headingUp=on;store.set('lt_headup',on);
@@ -702,7 +720,7 @@ map.on('dragstart',()=>{noteTouch();follow=false;setCentreBtn()});
 map.on('zoomstart',()=>{if(Date.now()-lastTouch<1500&&follow)noteTouch()});
 function resumeFollow(){
   follow=true;setCentreBtn();checkMapSize();
-  if(pos)map.setView(pos,map.getZoom(),{animate:false});
+  if(pos)map.setView(viewCentre(),map.getZoom(),{animate:false});
   scheduleRotate();
 }
 function autoResume(){
@@ -711,7 +729,12 @@ function autoResume(){
   if(preview||plan||edit)return;
   if((rec||guide||moving)&&Date.now()-lastTouch>RESUME_MS)resumeFollow();
 }
+function autoSatnav(){
+  // back to the satnav after 20 s of riding without touching the map
+  if(guide&&!satnav&&speed!=null&&speed>2&&Date.now()-lastTouch>20000&&!preview&&!plan&&!edit)setSatnav(true);
+}
 setInterval(autoResume,2000);
+setInterval(autoSatnav,3000);
 // tap once to follow you; tap again to switch between north-up and direction-up
 $('btnCentre').onclick=()=>{
   startWatch();
@@ -722,6 +745,7 @@ $('btnCentre').onclick=()=>{
   scheduleRotate();
 };
 $('btnEndGuide').onclick=async()=>{if(await ask('End route?','Stop navigating. Any recording carries on.','End'))endGuide()};
+$('btnSatnav').onclick=()=>{noteTouch();lastTouch=0;setSatnav(true)};
 $('btnRecentre').onclick=()=>{startWatch();resumeFollow();if(pos&&map.getZoom()<14)map.setZoom(15)};
 $('btnNorth').onclick=()=>{if(headingUp)setHeadingUp(false);else map.setBearing(0)};
 setCentreBtn();
@@ -738,11 +762,37 @@ function addPoint(p){
   if(rec.pts.length%5===0)store.set('lt_active',rec);
   updateStats();
 }
-function updateStats(){
-  if(!rec)return;
-  $('sDist').textContent=miles(pathLen(rec.pts)).toFixed(2);
+function updateStats(){showRide()}
+/* ---------- ride stats (top bar): distance ridden, time, average and top speed ----------
+   A "ride" runs while you're recording or following a route (either or both), so the numbers work
+   whether or not you're recording. They stay on screen after you stop, until the next ride starts. */
+let ride=null;
+function startRide(){if(!ride||ride.end){ride={start:Date.now()/1000,dist:0,moving:0,top:0,last:null,lastT:0,sp:[]};saveRide()}showRide()}
+function maybeEndRide(){if(ride&&!ride.end&&!rec&&!guide){ride.end=Date.now()/1000;saveRide();showRide()}}
+function saveRide(){store.set('lt_ride',ride)}
+function rideFix(p){
+  if(!ride||ride.end)return;
+  const c=p.coords,t=(p.timestamp||Date.now())/1000,here=[c.latitude,c.longitude];
+  if(ride.lastT&&c.speed!=null&&c.speed>1.5){const dt=t-ride.lastT;if(dt>0&&dt<15)ride.moving+=dt}
+  ride.lastT=t;
+  if(c.accuracy<=40){
+    if(!ride.last)ride.last=here;
+    else{const d=hav(ride.last,here);if(d>=6){if(d<1000)ride.dist+=d;ride.last=here}}
+  }
+  // top speed: middle of the last three readings, so one bad GPS reading can't set it
+  if(c.speed!=null&&c.speed>=0&&c.accuracy<=25&&c.speed<75){ride.sp.push(c.speed);if(ride.sp.length>3)ride.sp.shift();
+    if(ride.sp.length===3){const m=ride.sp.slice().sort((a,b)=>a-b)[1];if(m>ride.top)ride.top=m}}
+  if(!ride.n||++ride.n%10===0){ride.n=ride.n||1;saveRide()}
+  showRide();
 }
-setInterval(()=>{if(rec)$('sTime').textContent=fmtTime(Date.now()/1000-rec.start)},1000);
+function showRide(){
+  if(!ride){$('sDist').textContent='0.00';$('sTime').textContent='0:00';$('sAvg').textContent='–';$('sTop').textContent='–';return}
+  $('sDist').textContent=miles(ride.dist).toFixed(2);
+  $('sTime').textContent=fmtTime((ride.end||Date.now()/1000)-ride.start);
+  $('sAvg').textContent=ride.moving>20?(ride.dist/ride.moving*2.23694).toFixed(0):'–';
+  $('sTop').textContent=ride.top>0?(ride.top*2.23694).toFixed(0):'–';
+}
+setInterval(()=>{if(ride&&!ride.end)$('sTime').textContent=fmtTime(Date.now()/1000-ride.start)},1000);
 
 let wake=null;
 async function keepAwake(){try{if('wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>wake=null)}}catch(e){}}
@@ -763,10 +813,10 @@ $('btnRec').onclick=async()=>{
   if(guide&&!rec){if(await ask('End route?','Stop following this route.','End'))endGuide();return}
   if(!rec){
     rec={id:Date.now(),name:new Date().toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}),start:Date.now()/1000,pts:[]};
-    trackLine.setLatLngs([]);startWatch();keepAwake();store.set('lt_active',rec);setMode();toast(NATIVE?'Recording – you can lock your phone':'Recording – keep the screen on');
+    trackLine.setLatLngs([]);startWatch();keepAwake();store.set('lt_active',rec);startRide();setMode();toast(NATIVE?'Recording – you can lock your phone':'Recording – keep the screen on');
   }else{
     if(!await ask('Stop recording?','The track is saved to your trips.','Stop'))return;
-    saveTrip(rec);rec=null;store.set('lt_active',null);setMode();toast('Trip saved');
+    saveTrip(rec);rec=null;store.set('lt_active',null);maybeEndRide();setMode();toast('Trip saved');
   }
 };
 $('btnRet').onclick=async()=>{
@@ -831,7 +881,12 @@ $('fileGpx').onchange=async e=>{
 
 /* ---------- guidance (return / follow) ---------- */
 let guide=null;
-const routeLine=L.polyline([],{color:cssVar('var(--route)'),weight:8,opacity:.75}).addTo(map);
+// the whole route faint; the next 3 km bright with arrows, so where a route crosses or doubles back on itself
+// the bit you're about to ride is the one that stands out
+const routeLine=L.polyline([],{color:cssVar('var(--route)'),weight:6,opacity:.35}).addTo(map);
+const aheadCasing=L.polyline([],{color:'#fff',weight:14,opacity:.95,interactive:false}).addTo(map);
+const aheadLine=L.polyline([],{color:cssVar('var(--route)'),weight:9,opacity:1,interactive:false}).addTo(map);
+const turnLayer=L.layerGroup().addTo(map);
 const guideArrowLayer=L.layerGroup().addTo(map);
 const doneLine=L.polyline([],{color:'#888',weight:8,opacity:.5}).addTo(map);
 const approachLine=L.polyline([],{color:cssVar('var(--ucr)'),weight:6,opacity:.9,dashArray:'1 10',lineCap:'round',interactive:false}).addTo(map);
@@ -863,12 +918,113 @@ async function startGuide(trip,reverse){
   if(!rec)trackLine.setLatLngs([]);routeLine.setLatLngs(pts);doneLine.setLatLngs([]);
   endMark.setLatLng(pts[pts.length-1]).addTo(map).bindTooltip(reverse?'Start point':'End',{permanent:false});
   map.fitBounds(routeLine.getBounds(),{padding:[40,40]});follow=true;
-  drawChevrons(guideArrowLayer,pts,cum,0,90);
-  $('guide').hidden=false;startWatch();keepAwake();setMode();
-  $('sDist').textContent=miles(guide.cum[guide.cum.length-1]).toFixed(2);
+  guide.turns=findTurns(pts,cum);guide.aheadFrom=-1;guide.turnShown=null;
+  $('guide').hidden=false;startWatch();keepAwake();startRide();setMode();
+  setSatnav(true);updateAhead(true);
   if(pos)updateGuide();else $('guideText').innerHTML='<b>Finding you…</b><span>Waiting for GPS</span>';
 }
-function endGuide(){guide=null;guideArrowLayer.clearLayers();approachLine.setLatLngs([]);routeLine.setLatLngs([]);doneLine.setLatLngs([]);toRoute.setLatLngs([]);map.removeLayer(endMark);$('guide').hidden=true;setMode()}
+function endGuide(){guide=null;guideArrowLayer.clearLayers();turnLayer.clearLayers();aheadLine.setLatLngs([]);aheadCasing.setLatLngs([]);setSatnav(false);maybeEndRide();approachLine.setLatLngs([]);routeLine.setLatLngs([]);doneLine.setLatLngs([]);toRoute.setLatLngs([]);map.removeLayer(endMark);$('guide').hidden=true;setMode()}
+/* ---------- turns ----------
+   Found from the shape of the route: walk it in 10 m steps and look for places where the direction changes
+   sharply over 30 m (and still over 50 m, so GPS wobble on a straight lane doesn't count). Gentle bends aren't turns. */
+function resample(pts,cum,step){
+  const out=[],total=cum[cum.length-1];if(pts.length<2)return pts.slice();let i=1;
+  for(let d=0;d<=total;d+=step){while(i<cum.length-1&&cum[i]<d)i++;
+    const f=Math.min(1,Math.max(0,(d-cum[i-1])/((cum[i]-cum[i-1])||1)));
+    out.push([pts[i-1][0]+(pts[i][0]-pts[i-1][0])*f,pts[i-1][1]+(pts[i][1]-pts[i-1][1])*f])}
+  return out;
+}
+function findTurns(pts,cum){
+  const step=10,S=resample(pts,cum,step),n=S.length,total=cum[cum.length-1];
+  const angAt=(i,w)=>{if(i-w<0||i+w>=n)return 0;if(hav(S[i-w],S[i])<w*step*0.5||hav(S[i],S[i+w])<w*step*0.5)return 0;
+    return angDiff(bearing(S[i-w],S[i]),bearing(S[i],S[i+w]))};
+  const a3=[],a5=[];for(let i=0;i<n;i++){a3.push(angAt(i,3));a5.push(angAt(i,5))}
+  const turns=[];
+  for(let i=0;i<n;){
+    const ok=k=>Math.abs(a3[k])>=40&&(a5[k]===0||(Math.abs(a5[k])>=30&&Math.sign(a5[k])===Math.sign(a3[k])));
+    if(!ok(i)){i++;continue}
+    let j=i,best=i;while(j<n&&ok(j)&&Math.sign(a3[j])===Math.sign(a3[i])){if(Math.abs(a3[j])>Math.abs(a3[best]))best=j;j++}
+    const ang=Math.abs(a5[best])>Math.abs(a3[best])?a5[best]:a3[best];
+    turns.push({along:best*step,angle:ang,pt:S[best]});i=j;
+  }
+  return turns.filter(t=>t.along>20&&t.along<total-20);
+}
+function turnKind(a){const m=Math.abs(a);return m>=155?'uturn':m>=120?'sharp':m>=60?'turn':'bear'}
+function turnName(t){if(!t)return'Continue';const k=turnKind(t.angle),side=t.angle>0?'right':'left';
+  return k==='uturn'?'U-turn':k==='sharp'?'Sharp '+side:k==='turn'?'Turn '+side:'Bear '+side}
+// arrow icon for a turn: a stem coming up from the bottom that bends by the turn's angle
+function turnSvg(a){
+  const bg='<circle cx="50" cy="50" r="48" fill="var(--route)"/>';
+  if(a!=null&&Math.abs(a)>=155){const s=a>0?1:-1,x1=50-14*s,x2=50+14*s;
+    return '<svg viewBox="0 0 100 100">'+bg+'<path d="M'+x1+' 82 L'+x1+' 42 A14 14 0 0 1 '+x2+' 42 L'+x2+' 58" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" transform="'+(s<0?'scale(-1,1) translate(-100,0)':'')+'"/>'+
+      '<path d="M'+(x2-13)+' 52 L'+x2+' 70 L'+(x2+13)+' 52 Z" fill="#fff" transform="'+(s<0?'scale(-1,1) translate(-100,0)':'')+'"/></svg>'}
+  const r=(a||0)*Math.PI/180,len=26,ex=50+Math.sin(r)*len,ey=50-Math.cos(r)*len,hx=Math.sin(r),hy=-Math.cos(r),px=-hy,py=hx;
+  const tip=[ex+hx*12,ey+hy*12],l=[ex+px*12,ey+py*12],rr=[ex-px*12,ey-py*12];
+  return '<svg viewBox="0 0 100 100">'+bg+'<path d="M50 86 L50 52 L'+ex.toFixed(1)+' '+ey.toFixed(1)+'" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>'+
+    '<path d="M'+tip.join(' ')+' L'+l.join(' ')+' L'+rr.join(' ')+' Z" fill="#fff"/></svg>';
+}
+const ARROW_PTR='<svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="25" fill="var(--route)"/><path d="M26 8 L38 38 L26 31 L14 38 Z" fill="#fff"/></svg>';
+// satnav distances: yards up close, then miles
+function fmtNav(m){if(m<400)return Math.max(10,Math.round(m*1.0936/10)*10)+' yds';return (m/1609.344).toFixed(m<16000?1:0)+' mi'}
+// bright "next 3 km" of the route with arrows, and a big arrow drawn on the road at the next turn
+function updateAhead(force){
+  const g=guide;if(!g)return;
+  const from=g.started?g.best:g.joinFrom,total=g.cum[g.cum.length-1];
+  if(!force&&Math.abs(from-g.aheadFrom)<40)return;
+  g.aheadFrom=from;
+  const seg=sliceRoute(g.pts,g.cum,Math.min(from,total-1),Math.min(total,from+3000));
+  aheadCasing.setLatLngs(seg);aheadLine.setLatLngs(seg);
+  drawChevrons(guideArrowLayer,seg,cumulative(seg),0,85);
+  drawTurn(force);
+}
+function drawTurn(force){
+  const g=guide;if(!g)return;
+  const from=g.started?g.best:g.joinFrom,nt=g.turns.find(t=>t.along>from+8&&t.along<from+2500)||null;
+  if(!force&&nt===g.turnShown)return;
+  g.turnShown=nt;turnLayer.clearLayers();if(!nt)return;
+  const seg=sliceRoute(g.pts,g.cum,Math.max(0,nt.along-45),Math.min(g.cum[g.cum.length-1],nt.along+35));
+  L.polyline(seg,{color:'#1d241c',weight:15,opacity:.85,lineCap:'round',lineJoin:'round',interactive:false}).addTo(turnLayer);
+  L.polyline(seg,{color:'#fff',weight:9,lineCap:'round',lineJoin:'round',interactive:false}).addTo(turnLayer);
+  // arrowhead at the end of it
+  const z=map.getZoom(),a=map.project(seg[seg.length-2],z),b=map.project(seg[seg.length-1],z);
+  let dx=b.x-a.x,dy=b.y-a.y;const L0=Math.hypot(dx,dy)||1;dx/=L0;dy/=L0;const sz=13;
+  const tri=[L.point(b.x+dx*sz,b.y+dy*sz),L.point(b.x-dy*sz,b.y+dx*sz),L.point(b.x+dy*sz,b.y-dx*sz)].map(p=>map.unproject(p,z));
+  L.polygon(tri,{color:'#1d241c',weight:3,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(turnLayer);
+}
+
+/* ---------- satnav view ----------
+   While following a route the map goes into a satnav view: zoomed in, turning with you, you placed low on the
+   screen so you see the road ahead, lanes hidden, and a big next-turn banner. Tap the map to get the normal map
+   back (lanes and all); the Satnav button (or riding on for 20 s without touching) brings the satnav back. */
+let satnav=false,satZoomAt=0;
+function satnavZoom(){return speed!=null&&speed>17?16:17}
+function setSatnav(on){
+  satnav=!!(on&&guide);document.body.classList.toggle('satnav',satnav);
+  if(satnav){
+    if(map.hasLayer(laneLayer))map.removeLayer(laneLayer);if(map.hasLayer(labelLayer))map.removeLayer(labelLayer);
+    follow=true;startCompass();satZoomAt=Date.now();
+    map.setZoom(satnavZoom(),{animate:false});recentreHard();
+  }else{
+    if(!map.hasLayer(laneLayer))laneLayer.addTo(map);if(!map.hasLayer(labelLayer))labelLayer.addTo(map);
+    if(!headingUp&&map.setBearing)map.setBearing(0);
+    if(guide&&map.getZoom()>15)map.setZoom(15,{animate:false});
+    if(follow)recentreHard();
+    drawWays();
+  }
+  setCentreBtn();$('btnSatnav').hidden=!(guide&&!satnav);
+  if(guide&&pos)updateGuide();
+}
+// where the map should centre: on you, or in satnav view a bit ahead of you so you sit low on the screen
+function viewCentre(){
+  if(!pos)return null;
+  if(!satnav||heading==null)return L.latLng(pos[0],pos[1]);
+  const z=map.getZoom(),p=map.project(pos,z),off=map.getSize().y*0.2,h=heading*Math.PI/180;
+  return map.unproject(L.point(p.x+Math.sin(h)*off,p.y-Math.cos(h)*off),z);
+}
+map.on('click',()=>{if(satnav)setSatnav(false)});
+map.on('dragstart',()=>{if(satnav)setSatnav(false)});
+map.on('zoomstart',()=>{if(satnav&&Date.now()-lastTouch<1500)setSatnav(false)});
+
 /* Getting to the route: when you're well away from it, fetch a road route to where you should join
    (the start, or the next point along if you've already ridden some of it) and guide along that. */
 const APPROACH_MIN=150;   // metres off the route before a road route is worth fetching
@@ -911,7 +1067,7 @@ function updateGuide(){
   const joinAt=g.started?g.best:g.joinFrom,join=pointAt(g.pts,g.cum,joinAt),toStart=!g.started&&joinAt===0;
   let remaining=total-(off?joinAt:g.best);
   if(g.started){const k=Math.max(0,g.cum.findIndex(c=>c>=g.best));doneLine.setLatLngs(g.pts.slice(0,k).concat([pointAt(g.pts,g.cum,g.best)]))}else doneLine.setLatLngs([]);
-  let target,title,sub,ap=null;
+  let target,title,sub,ap=null,instr='',turnIcon;
   if(off){
     // keep the road route if you're still on it and it leads to the same join point
     if(g.approach){const a=nearest(pos,g.approach.pts,g.approach.cum);
@@ -930,13 +1086,25 @@ function updateGuide(){
     sub=g.apFetching?'Finding a road route…':(g.apFailed?'No road route (signal?) – ':'')+'Head '+compass(bearing(pos,target))+(g.started?' to rejoin your track':' · or join the route near the start');
   }else{
     toRoute.setLatLngs([]);target=pointAt(g.pts,g.cum,g.best+40);
-    title=fmtDist(remaining)+' to go';sub=g.reverse?'On your track – heading back':'On route';
+    // on the route: next turn, satnav style
+    const nt=g.turns.find(t=>t.along>g.best+8);
+    const dT=nt?nt.along-g.best:remaining;
+    if(nt&&dT<3219){
+      turnIcon=nt.angle;title=fmtNav(dT);instr=turnName(nt);
+      const nn=g.turns.find(t=>t.along>nt.along+5);
+      sub=(nn&&nn.along-nt.along<250?'then '+turnName(nn).toLowerCase()+' · ':'')+fmtDist(remaining)+' left';
+    }else{
+      turnIcon=0;title=fmtNav(dT);instr=nt?'Continue':'Continue to the finish';sub=fmtDist(remaining)+' left';
+    }
   }
-  $('sDist').textContent=miles(remaining).toFixed(2);
-  if(remaining<25&&!off){title='You\'re back!';sub=g.reverse?'You\'ve reached where you started':'End of route'}
+  updateAhead(false);drawTurn(false);
+  if(remaining<25&&!off){title='You\'ve arrived';instr='';turnIcon=null;sub=g.reverse?'Back where you started':'End of route'}
   let b=bearing(pos,target);
-  g.arrowBearing=b;$('arrow').style.transform='rotate('+(b+mapBearing())+'deg)';
-  $('guideText').innerHTML='<b></b><span></span>';$('guideText').querySelector('b').textContent=title;$('guideText').querySelector('span').textContent=sub;
+  if(turnIcon!==undefined&&!off){g.arrowBearing=null;$('arrow').style.transform='none';$('arrow').innerHTML=turnIcon===null?'<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="var(--boat)"/><path d="M28 52 L44 68 L74 34" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>':turnSvg(turnIcon)}
+  else{g.arrowBearing=b;$('arrow').innerHTML=ARROW_PTR;$('arrow').style.transform='rotate('+(b+mapBearing())+'deg)'}
+  $('guideText').innerHTML='<b></b><em></em><span></span>';$('guideText').querySelector('b').textContent=title;
+  $('guide').classList.toggle('turnmode',!!instr);
+  $('guideText').querySelector('em').textContent=instr;$('guideText').querySelector('em').hidden=!instr;$('guideText').querySelector('span').textContent=sub;
   // red "off route" only when you've left the route part-way; heading to it on a road route is normal
   const lost=off&&!ap&&g.started;
   $('guide').classList.toggle('off',lost);
@@ -1020,7 +1188,7 @@ function endPreview(quiet){
   if(!quiet)resumeFollow();
 }
 // keep the arrows spaced nicely as you zoom (preview and the route you're following)
-map.on('zoomend',()=>{if(preview)drawChevrons(pvArrowLayer,preview.pts,preview.cum,0,70);if(guide)drawChevrons(guideArrowLayer,guide.pts,guide.cum,0,90)});
+map.on('zoomend',()=>{if(preview)drawChevrons(pvArrowLayer,preview.pts,preview.cum,0,70);if(guide)updateAhead(true)});
 $('pvPlay').onclick=playPreview;
 $('pvEdit').onclick=()=>{const t=preview.t;endPreview(true);startEdit(t)};
 
@@ -1283,7 +1451,10 @@ if(NATIVE&&APP)try{APP.addListener('backButton',()=>{
 
 /* ---------- resume an unfinished recording (e.g. Safari reloaded the page) ---------- */
 const act=store.get('lt_active',null);
-if(act&&act.pts){rec=act;trackLine.setLatLngs(rec.pts);updateStats();startWatch();toast('Resumed your recording')}
+ride=store.get('lt_ride',null);
+if(act&&act.pts){rec=act;trackLine.setLatLngs(rec.pts);if(!ride||ride.end)startRide();startWatch();toast('Resumed your recording')}
+else if(ride&&!ride.end){ride.end=ride.lastT||Date.now()/1000;saveRide()}
+showRide();
 $('appVer').textContent='v'+APP_VERSION;
 if(NATIVE)document.querySelectorAll('.web-only').forEach(e=>e.hidden=true);
 setMode();startWatch();loadLanes();
