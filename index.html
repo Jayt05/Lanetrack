@@ -279,7 +279,7 @@ const store={
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 };
 const $=id=>document.getElementById(id);
-const APP_VERSION='1.5';
+const APP_VERSION='1.6';
 window.addEventListener('error',e=>{try{toast('Error: '+e.message,6000)}catch(_){}});
 window.addEventListener('unhandledrejection',e=>{try{toast('Error: '+((e.reason&&e.reason.message)||e.reason),6000)}catch(_){}});
 /* ---------- Android app (Capacitor) ---------- */
@@ -917,11 +917,11 @@ async function startGuide(trip,reverse){
     if(d0>300&&n.along>200&&n.along<cum[cum.length-1]-200&&n.d<d0*0.6&&d0-n.d>300){
       if(await ask('Where do you want to join?','The start is '+fmtDist(d0)+' away. The nearest point on the route is '+fmtDist(n.d)+' away, '+fmtDist(n.along)+' in. Either way, if you ride onto the route anywhere it will pick you up from there.','Join nearest','Go to start',true))joinFrom=n.along;
     }}
-  guide={trip,reverse,pts,cum,wasOff:false,best:0,started:false,joinFrom,jump:0,approach:null,apFetching:false,apLast:0};
+  guide={trip,reverse,pts,cum,wasOff:false,best:0,started:false,joinFrom,jump:0,approach:null,apFetching:false,apLast:0,
+    turns:findTurns(pts,cum),aheadFrom:-1,turnShown:null};
   if(!rec)trackLine.setLatLngs([]);routeLine.setLatLngs(pts);doneLine.setLatLngs([]);
   endMark.setLatLng(pts[pts.length-1]).addTo(map).bindTooltip(reverse?'Start point':'End',{permanent:false});
   map.fitBounds(routeLine.getBounds(),{padding:[40,40]});follow=true;
-  guide.turns=findTurns(pts,cum);guide.aheadFrom=-1;guide.turnShown=null;
   $('guide').hidden=false;startWatch();keepAwake();startRide();setMode();
   setSatnav(true);updateAhead(true);
   if(pos)updateGuide();else $('guideText').innerHTML='<b>Finding you…</b><span>Waiting for GPS</span>';
@@ -982,7 +982,7 @@ function updateAhead(force){
 }
 function drawTurn(force){
   const g=guide;if(!g)return;
-  const from=g.started?g.best:g.joinFrom,nt=g.turns.find(t=>t.along>from+8&&t.along<from+2500)||null;
+  const from=g.started?g.best:g.joinFrom,nt=(g.turns||[]).find(t=>t.along>from+8&&t.along<from+2500)||null;
   if(!force&&nt===g.turnShown)return;
   g.turnShown=nt;turnLayer.clearLayers();if(!nt)return;
   const seg=sliceRoute(g.pts,g.cum,Math.max(0,nt.along-45),Math.min(g.cum[g.cum.length-1],nt.along+35));
@@ -1090,11 +1090,11 @@ function updateGuide(){
   }else{
     toRoute.setLatLngs([]);target=pointAt(g.pts,g.cum,g.best+40);
     // on the route: next turn, satnav style
-    const nt=g.turns.find(t=>t.along>g.best+8);
+    const nt=(g.turns||[]).find(t=>t.along>g.best+8);
     const dT=nt?nt.along-g.best:remaining;
     if(nt&&dT<3219){
       turnIcon=nt.angle;title=fmtNav(dT);instr=turnName(nt);
-      const nn=g.turns.find(t=>t.along>nt.along+5);
+      const nn=(g.turns||[]).find(t=>t.along>nt.along+5);
       sub=(nn&&nn.along-nt.along<250?'then '+turnName(nn).toLowerCase()+' · ':'')+fmtDist(remaining)+' left';
     }else{
       turnIcon=0;title=fmtNav(dT);instr=nt?'Continue':'Continue to the finish';sub=fmtDist(remaining)+' left';
